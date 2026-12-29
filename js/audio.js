@@ -542,13 +542,27 @@
     }
 
     /* ---- local audio loading and analysis --------------------------------- */
-    async loadAudioFile(url) {
+    async loadAudioFile(urls) {
       this.init();
       if (!global.fetch) throw new Error('Audio loading is not supported by this browser.');
-      const response = await global.fetch(url);
-      if (!response.ok) throw new Error('Could not load audio file (' + response.status + ').');
-      const data = await response.arrayBuffer();
-      return await this.ctx.decodeAudioData(data);
+      // Accept one URL or a list of formats. The first file that decodes and
+      // yields samples wins, so an Ogg Vorbis track can fall back to MP3 on
+      // browsers without Vorbis support.
+      const list = (Array.isArray(urls) ? urls : [urls]).filter(Boolean);
+      let lastError = null;
+      for (let i = 0; i < list.length; i++) {
+        try {
+          const response = await global.fetch(list[i]);
+          if (!response.ok) throw new Error('Could not load audio file (' + response.status + ').');
+          const data = await response.arrayBuffer();
+          const buffer = await this.ctx.decodeAudioData(data);
+          if (!buffer || !buffer.length) throw new Error('The decoded audio buffer is empty.');
+          return buffer;
+        } catch (error) {
+          lastError = error;
+        }
+      }
+      throw lastError || new Error('Could not load audio file.');
     }
 
     async decodeUserTrack(arrayBuffer) {
@@ -614,24 +628,39 @@
       }
 
       const onset = new Float32Array(totalFrames);
-      let mean = 0, meanSq = 0;
       for (let f = 1; f < totalFrames; f++) {
         const d = env[f] - env[f - 1];
         onset[f] = d > 0 ? d : 0;
-        mean += onset[f]; meanSq += onset[f] * onset[f];
       }
-      if (totalFrames > 1) {
-        mean /= totalFrames - 1;
-        meanSq /= totalFrames - 1;
+
+      // Adaptive onset threshold. The statistics are measured over a moving
+      // one-second window instead of the whole track, so a quiet intro or a
+      // loud chorus is judged against its own local level. A single global
+      // threshold leaves quiet passages (the clean intro of a slow song, for
+      // example) with almost no notes while dense sections stay busy.
+      const windowFrames = Math.max(4, Math.round(rate / hop));
+      const prefix = new Float64Array(totalFrames + 1);
+      const prefixSq = new Float64Array(totalFrames + 1);
+      for (let f = 1; f < totalFrames; f++) {
+        prefix[f + 1] = prefix[f] + onset[f];
+        prefixSq[f + 1] = prefixSq[f] + onset[f] * onset[f];
       }
-      const variance = Math.max(0, meanSq - mean * mean);
-      const threshold = mean * 1.65 + Math.sqrt(variance) * 0.45 + 0.00001;
+      const threshold = new Float32Array(totalFrames);
+      for (let f = 0; f < totalFrames; f++) {
+        const lo = Math.max(1, f - windowFrames);
+        const hi = Math.min(totalFrames, f + windowFrames + 1);
+        const count = Math.max(1, hi - lo);
+        const localMean = (prefix[hi] - prefix[lo]) / count;
+        const localVariance = Math.max(0, (prefixSq[hi] - prefixSq[lo]) / count - localMean * localMean);
+        threshold[f] = localMean * 1.65 + Math.sqrt(localVariance) * 0.45 + 0.00001;
+      }
+
       const minGap = Math.max(1, Math.floor(0.11 * rate / hop));
       const candidates = [];
       let last = -minGap;
       for (let f = 1; f < totalFrames - 1; f++) {
         if (env[f] < 0.002) continue;
-        if (onset[f] > threshold && onset[f] >= onset[f - 1] && onset[f] >= onset[f + 1] && f - last >= minGap) {
+        if (onset[f] > threshold[f] && onset[f] >= onset[f - 1] && onset[f] >= onset[f + 1] && f - last >= minGap) {
           candidates.push({ time: f * hop / rate, frame: f, strength: onset[f], hf: hf[f], zcr: zcr[f] });
           last = f;
         }

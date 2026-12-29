@@ -218,7 +218,7 @@
       const song = this.getSelectedSong();
       const credit = song && song.sourceUrl
         ? ' · <a href="' + escapeHtml(song.sourceUrl) + '" target="_blank" rel="noopener noreferrer">SOURCE · ' + escapeHtml(song.license || 'LICENSE') + '</a>'
-        : '';
+        : song && song.credit ? ' · <span>' + escapeHtml(song.credit) + '</span>' : '';
       if (this.el.selectedInfo) {
         this.el.selectedInfo.innerHTML = song
           ? '<span class="eyebrow">NOW LOADED</span><strong>' + escapeHtml(song.artist) + ' — ' + escapeHtml(song.title) + '</strong><span>' + DIFFICULTY[this.selectedDifficulty].label + ' · ' + song.bpm + ' BPM · ' + this.skullString(song.skulls || 3) + credit + '</span>'
@@ -301,12 +301,15 @@
     }
 
     async prepareSong(song) {
-      if (!song.audioFile) return;
+      const files = song.audioFiles && song.audioFiles.length
+        ? song.audioFiles
+        : (song.audioFile ? [song.audioFile] : []);
+      if (!files.length) return;
       this.audio.init();
       await this.audio.resume();
       if (!song.audioBuffer) {
         if (!song.audioPromise) {
-          song.audioPromise = this.audio.loadAudioFile(song.audioFile)
+          song.audioPromise = this.audio.loadAudioFile(files)
             .then(buffer => {
               song.audioBuffer = buffer;
               song.durationSec = buffer.duration;

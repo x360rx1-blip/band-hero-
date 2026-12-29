@@ -1,8 +1,9 @@
 /* ============================================================================
  * band hero — songs.js
  * Song metadata and deterministic, playable charts for all four difficulties.
- * The setlist keeps six original procedural sets and adds six CC0 recordings
- * with source credits. Procedural charts remain a fallback for real audio.
+ * The setlist keeps five original procedural sets, swaps the sixth for the
+ * supplied Pixies recording, and adds six CC0 recordings with source credits.
+ * Procedural charts remain a fallback for real audio.
  * ==========================================================================*/
 
 (function (global) {
@@ -262,10 +263,25 @@
     };
   }
 
-  // Real recordings are CC0; the source page and license are kept with each
-  // track and in assets/music/CREDITS.md. Each also has a deterministic
-  // procedural fallback while its audio file is loading.
+  // Real recordings. The six CC0 entries keep their source page and license
+  // next to each track and in assets/music/CREDITS.md; each also has a
+  // deterministic procedural fallback while its audio file is loading.
+  //
+  // The Pixies recording replaces the procedural "Where Is My Mind?" set in
+  // the same slot. It is a user-supplied local file, so it has no source URL
+  // and makes no CC0 claim. `audioFiles` lists the preferred format first and
+  // a fallback for browsers that cannot decode Ogg Vorbis.
   const REAL_TRACKS = [
+    {
+      id: 'whereismymind', title: 'Where Is My Mind?', artist: 'Pixies',
+      audioFiles: [
+        './assets/music/where-is-my-mind.ogg',
+        './assets/music/where-is-my-mind.mp3'
+      ],
+      bpm: 81, durationSec: 232.4,
+      skulls: 2, accent: '#1e90ff', drumStyle: 'half', roots: [40, 43, 38, 45],
+      credit: 'LOCAL COPY · NOT CC0'
+    },
     {
       id: 'secret-agent-rock', title: 'Secret Agent Rock', artist: 'John Bartmann',
       audioFile: './assets/music/secret-agent-rock.mp3', bpm: 153, durationSec: 142.85,
@@ -312,6 +328,8 @@
 
   function makeSong(def, realTrack) {
     const song = Object.assign({}, def, realTrack || {});
+    // Keep a single primary URL for code paths that only understand one file.
+    if (song.audioFiles && song.audioFiles.length) song.audioFile = song.audioFiles[0];
     song.charts = {};
     song.noteCounts = {};
     song.eventCounts = {};
@@ -328,11 +346,25 @@
     return song;
   }
 
-  // Keep the original six procedural sets and add the six licensed recordings
-  // as separate entries. Neither group replaces the other.
+  // Setlist order is explicit so the Pixies slot can hold the supplied
+  // recording in place of its procedural arrangement. Everything else keeps
+  // its procedural set or its CC0 recording.
+  const DEF_BY_ID = SONG_DEFS.reduce((map, def) => { map[def.id] = def; return map; }, {});
+  const REAL_BY_ID = REAL_TRACKS.reduce((map, track) => { map[track.id] = track; return map; }, {});
+
   const SONGS = [
-    ...SONG_DEFS.map(def => makeSong(def)),
-    ...SONG_DEFS.map((def, index) => makeSong(def, REAL_TRACKS[index]))
+    makeSong(DEF_BY_ID.drainyou),
+    makeSong(DEF_BY_ID.whereismymind, REAL_BY_ID.whereismymind),
+    makeSong(DEF_BY_ID.sayitaintso),
+    makeSong(DEF_BY_ID.everlong),
+    makeSong(DEF_BY_ID.giveitaway),
+    makeSong(DEF_BY_ID.painkiller),
+    makeSong(DEF_BY_ID.drainyou, REAL_BY_ID['secret-agent-rock']),
+    makeSong(DEF_BY_ID.whereismymind, REAL_BY_ID['boss-4-cobblestone']),
+    makeSong(DEF_BY_ID.sayitaintso, REAL_BY_ID['level-7']),
+    makeSong(DEF_BY_ID.everlong, REAL_BY_ID['extra-metal']),
+    makeSong(DEF_BY_ID.giveitaway, REAL_BY_ID['cant-stop-my-feet']),
+    makeSong(DEF_BY_ID.painkiller, REAL_BY_ID['sound-like-old-guys'])
   ];
 
   function getSong(id) { return SONGS.find(s => s.id === id) || null; }
