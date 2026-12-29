@@ -318,6 +318,7 @@ body.star-power #scene-canvas { filter: hue-rotate(115deg) saturate(1.45) bright
 .selected-song-info { min-height: 91px; padding-bottom: 15px; border-bottom: 1px solid var(--line); }
 .selected-song-info strong { display: block; margin: 8px 0 6px; font-size: 16px; line-height: 1.2; text-transform: uppercase; }
 .selected-song-info > span:last-child { color: var(--muted); font-size: 11px; }
+.selected-song-info a { color: var(--acid); text-decoration: underline; text-underline-offset: 2px; }
 .difficulty-panel { padding: 19px 0; }
 .difficulty-panel h3, .upload-panel h3 { margin: 5px 0 13px; font-family: var(--display); font-size: 23px; letter-spacing: .04em; }
 .difficulty-list { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }

@@ -13,6 +13,10 @@
   function midiToFreq(m) { return 440 * Math.pow(2, (m - 69) / 12); }
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
+  const EASY_LANE_MOTIFS = [
+    [0, 1, 2, 1], [0, 2, 1, 0], [2, 1, 0, 1], [1, 0, 2, 0]
+  ];
+
   function makeDistortionCurve(amount) {
     const k = amount;
     const n = 8192;
@@ -379,7 +383,8 @@
       this.resume();
       this.song = song;
       this.chart = chart;
-      this.isUserTrack = false;
+      const audioBuffer = song.audioBuffer || null;
+      this.isUserTrack = !!audioBuffer;
       this.active = true;
       this.playing = true;
       this.starPower = false;
@@ -402,6 +407,17 @@
       this._scheduleCountIn(beatDur);
       this._scheduleIntro();
       this.crowdSound(ctx.currentTime, Math.min(4, delay), 'swell');
+      if (audioBuffer) {
+        // Built-in CC0 tracks use the same clock and count-in as procedural
+        // songs. The source starts at chart time zero plus startOffset, so
+        // onset-based note times and the recording stay aligned.
+        const src = this._track(ctx.createBufferSource());
+        src.buffer = audioBuffer;
+        src.connect(this.userBus);
+        src.start(this.musicStartTime);
+        this.userSource = src;
+        return this.songStartTime;
+      }
       this._scheduleLoop();
       return this.songStartTime;
     }
@@ -525,7 +541,16 @@
       this.playDissonance(t);
     }
 
-    /* ---- local MP3/OGG analysis ------------------------------------------- */
+    /* ---- local audio loading and analysis --------------------------------- */
+    async loadAudioFile(url) {
+      this.init();
+      if (!global.fetch) throw new Error('Audio loading is not supported by this browser.');
+      const response = await global.fetch(url);
+      if (!response.ok) throw new Error('Could not load audio file (' + response.status + ').');
+      const data = await response.arrayBuffer();
+      return await this.ctx.decodeAudioData(data);
+    }
+
     async decodeUserTrack(arrayBuffer) {
       this.init();
       await this.resume();
@@ -626,6 +651,7 @@
 
       const cfg = global.DIFFICULTY ? global.DIFFICULTY[difficulty] : null;
       const maxLane = cfg ? cfg.maxLane : 4;
+      const laneCount = maxLane + 1;
       const keep = difficulty === 'easy' ? 4 : difficulty === 'medium' ? 2 : 1;
       const minInterval = difficulty === 'easy' ? 0.42 : difficulty === 'medium' ? 0.22 : difficulty === 'hard' ? 0.12 : 0.085;
       const notes = [];
@@ -637,6 +663,7 @@
         if (index % keep !== 0) return;
         if (candidate.time - previousTime < minInterval) return;
         const pitch = this._estimatePitch(mono, candidate.frame * hop, frame, rate);
+        const noteIndex = notes.length;
         let lane;
         if (pitch > 0) {
           const midi = Math.round(69 + 12 * Math.log2(pitch / 440));
@@ -644,7 +671,17 @@
         } else {
           lane = candidate.hf > candidate.zcr * 0.08 ? 3 : candidate.zcr > 0.12 ? 1 : 0;
         }
-        lane = Math.min(lane, maxLane);
+        if (difficulty === 'easy') {
+          // Use the available Easy lanes and vary the lane motif instead of
+          // clamping high pitches onto the same top lane.
+          lane = lane % laneCount;
+          const groupIndex = Math.floor(noteIndex / 4);
+          const motif = EASY_LANE_MOTIFS[groupIndex % EASY_LANE_MOTIFS.length];
+          const rotation = (groupIndex * 2) % laneCount;
+          lane = (lane + motif[noteIndex % motif.length] + rotation) % laneCount;
+        } else {
+          lane = Math.min(lane, maxLane);
+        }
         const lanes = [lane];
         if ((difficulty === 'hard' || difficulty === 'expert') && notes.length % 9 === 4) {
           const other = (lane + 2) % (maxLane + 1);
