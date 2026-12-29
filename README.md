@@ -2,7 +2,7 @@
 
 **BAND HERO** — браузерный 3D-ритм-экшен в духе Guitar Hero III / Rock Band 2. Пять цветных ладов, All-Taps-управление, аккорды, длинные ноты, Star Power, живая толпа и процедурный рок-бэнд на Web Audio API.
 
-Проект статический: сборка не нужна, зависимости лежат локально, а точка входа — `index.html` в корне репозитория. В основной сетлист включены шесть реальных MP3-записей с лицензией **CC0 1.0**; источники и лицензии указаны в [assets/music/CREDITS.md](assets/music/CREDITS.md). Процедурный синтез остаётся как fallback и для пользовательских треков.
+Проект статический: сборка не нужна, зависимости лежат локально, а точка входа — `index.html` в корне репозитория. В сетлисте сохранены шесть исходных procedural-версий и добавлены шесть реальных MP3-записей с лицензией **CC0 1.0** — всего 12 треков. Источники и лицензии новых записей указаны в [assets/music/CREDITS.md](assets/music/CREDITS.md). Процедурный синтез также остаётся fallback для реальных треков и пользовательских файлов.
 
 ## Запуск
 
@@ -41,16 +41,24 @@ python3 -m http.server 8080
 
 ## Сетлист
 
+Исходные шесть позиций — procedural-аранжировки, а не оригинальные звукозаписи исполнителей. Дополнительные шесть позиций — реальные CC0-MP3.
+
 | # | Исполнитель — трек | BPM* | Длительность | Сложность трека |
 | --- | --- | ---: | ---: | --- |
-| 1 | John Bartmann — Secret Agent Rock | 153 | 2:23 | 2 черепа |
-| 2 | Komiku — Boss 4: Cobblestone in Their Face | 172 | 2:41 | 3 черепа |
-| 3 | Monplaisir — Level 7 | 157 | 0:48 | 2 черепа |
-| 4 | Loyalty Freak Music — EXTRA METAL | 147 | 3:24 | 5 черепов |
-| 5 | Loyalty Freak Music — Can't Stop My Feet! | 125 | 3:06 | 3 черепа |
-| 6 | Dancefloor is Lava — Sound Like Old Guys Playing the Sound of Youth | 138 | 2:53 | 4 черепа |
+| 1 | Nirvana — Drain You | 133 | 1:52 | 2 черепа |
+| 2 | Pixies — Where Is My Mind? | 81 | 1:48 | 2 черепа |
+| 3 | Weezer — Say It Ain't So | 76 | 1:56 | 3 черепа |
+| 4 | Foo Fighters — Everlong | 158 | 2:00 | 4 черепа |
+| 5 | Red Hot Chili Peppers — Give It Away | 92 | 1:50 | 3 черепа |
+| 6 | Judas Priest — Painkiller | 103 | 2:12 | 5 черепов |
+| 7 | John Bartmann — Secret Agent Rock | 153 | 2:23 | 2 черепа |
+| 8 | Komiku — Boss 4: Cobblestone in Their Face | 172 | 2:41 | 3 черепа |
+| 9 | Monplaisir — Level 7 | 157 | 0:48 | 2 черепа |
+| 10 | Loyalty Freak Music — EXTRA METAL | 147 | 3:24 | 5 черепов |
+| 11 | Loyalty Freak Music — Can't Stop My Feet! | 125 | 3:06 | 3 черепа |
+| 12 | Dancefloor is Lava — Sound Like Old Guys Playing the Sound of Youth | 138 | 2:53 | 4 черепа |
 
-\* BPM — оценка, полученная при локальном анализе аудио. Для каждой песни доступны **Easy**, **Medium**, **Hard** и **Expert**. Чарты реальных треков строятся по onset-/pitch-анализу декодированного MP3; процедурные fallback-чарты детерминированы по seed.
+\* Для реальных CC0-записей BPM — оценка, полученная при локальном анализе аудио; для исходных procedural-версий BPM задан в метаданных. Для каждой песни доступны **Easy**, **Medium**, **Hard** и **Expert**. Чарты реальных треков строятся по onset-/pitch-анализу декодированного MP3; процедурные чарты детерминированы по seed.
 
 | Уровень | Лады | Ноты |
 | --- | --- | --- |
@@ -63,7 +71,7 @@ python3 -m http.server 8080
 
 ### Источники музыки
 
-На исходных страницах шести встроенных записей указана лицензия **CC0 1.0**. Полный список авторов, исходных страниц и лицензий находится в [assets/music/CREDITS.md](assets/music/CREDITS.md). В сетлисте ссылка `SOURCE · CC0 1.0` также показывается под выбранной песней.
+На исходных страницах шести дополнительных CC0-записей указана лицензия **CC0 1.0**. Полный список авторов, исходных страниц и лицензий находится в [assets/music/CREDITS.md](assets/music/CREDITS.md). В сетлисте ссылка `SOURCE · CC0 1.0` также показывается под выбранной реальной песней.
 
 ## Игровые системы
 
@@ -126,7 +134,7 @@ css/style.css              Рок-интерфейс, HUD, анимации и �
 js/main.js                 State machine, rAF, судейство, рекорды и настройки
 js/engine3d.js             Three.js сцена, ноты, кнопки, частицы, толпа
 js/audio.js                Web Audio бэнд, scheduler и MP3 analyzer
-js/songs.js                Метаданные CC0-треков и fallback-чарты
+js/songs.js                Метаданные 12 треков, procedural и CC0-чарты
 vendor/three/              Локальная Three.js r128 + Bloom passes + license
 assets/music/              Шесть реальных MP3, кредиты и CC0 license
 assets/fonts/              Локальные Metal Mania, Oswald и Orbitron + license

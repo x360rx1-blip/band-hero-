@@ -1,8 +1,8 @@
 /* ============================================================================
  * band hero — songs.js
  * Song metadata and deterministic, playable charts for all four difficulties.
- * The default setlist uses locally bundled CC0 recordings with source credits.
- * Procedural charts remain as a fallback and for the custom-track analyzer.
+ * The setlist keeps six original procedural sets and adds six CC0 recordings
+ * with source credits. Procedural charts remain a fallback for real audio.
  * ==========================================================================*/
 
 (function (global) {
@@ -73,11 +73,11 @@
   /*
    * Each bar is a 16-step pattern. A number is one lane, an array is a chord,
    * and {l:[...],s:n} is a sustain lasting n sixteenth-note steps.
-   * These are original procedural fallback patterns, not recordings.
+   * These are original procedural arrangements, not recordings of the compositions.
    */
   const SONG_DEFS = [
     {
-      id: 'fallback-1', title: 'Fallback One', artist: 'Procedural', bpm: 133,
+      id: 'drainyou', title: 'Drain You', artist: 'Nirvana', bpm: 133,
       durationSec: 112, skulls: 2, drumStyle: 'rock', roots: [41, 41, 46, 48],
       accent: '#39ff14',
       bars: [
@@ -88,7 +88,7 @@
       arrangement: [0, 0, 1, 0, 1, 1, 0, 0, 2, 0, 1, 1, 0, 1, 0, 1, 0, 0, 1, 1]
     },
     {
-      id: 'fallback-2', title: 'Fallback Two', artist: 'Procedural', bpm: 81,
+      id: 'whereismymind', title: 'Where Is My Mind?', artist: 'Pixies', bpm: 81,
       durationSec: 108, skulls: 2, drumStyle: 'half', roots: [40, 43, 38, 45],
       accent: '#1e90ff',
       bars: [
@@ -99,7 +99,7 @@
       arrangement: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 1, 2, 0, 1, 1]
     },
     {
-      id: 'fallback-3', title: 'Fallback Three', artist: 'Procedural', bpm: 76,
+      id: 'sayitaintso', title: "Say It Ain't So", artist: 'Weezer', bpm: 76,
       durationSec: 116, skulls: 3, drumStyle: 'rock', roots: [45, 45, 43, 41],
       accent: '#ff2222',
       bars: [
@@ -110,7 +110,7 @@
       arrangement: [0, 0, 1, 0, 1, 1, 0, 0, 2, 0, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1]
     },
     {
-      id: 'fallback-4', title: 'Fallback Four', artist: 'Procedural', bpm: 158,
+      id: 'everlong', title: 'Everlong', artist: 'Foo Fighters', bpm: 158,
       durationSec: 120, skulls: 4, drumStyle: 'busy', roots: [40, 40, 45, 43],
       accent: '#ffe000',
       bars: [
@@ -121,7 +121,7 @@
       arrangement: [0, 0, 1, 0, 1, 1, 0, 0, 2, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1]
     },
     {
-      id: 'fallback-5', title: 'Fallback Five', artist: 'Procedural', bpm: 92,
+      id: 'giveitaway', title: 'Give It Away', artist: 'Red Hot Chili Peppers', bpm: 92,
       durationSec: 110, skulls: 3, drumStyle: 'funk', roots: [40, 40, 45, 43],
       accent: '#ff8a00',
       bars: [
@@ -132,7 +132,7 @@
       arrangement: [0, 0, 1, 0, 1, 1, 0, 0, 2, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1]
     },
     {
-      id: 'fallback-6', title: 'Fallback Six', artist: 'Procedural', bpm: 103,
+      id: 'painkiller', title: 'Painkiller', artist: 'Judas Priest', bpm: 103,
       durationSec: 132, skulls: 5, drumStyle: 'thrash', roots: [45, 45, 43, 40],
       accent: '#ff2222',
       bars: [
@@ -263,8 +263,8 @@
   }
 
   // Real recordings are CC0; the source page and license are kept with each
-  // track and in assets/music/CREDITS.md. The older procedural definitions are
-  // retained only as a deterministic fallback while an audio file is loading.
+  // track and in assets/music/CREDITS.md. Each also has a deterministic
+  // procedural fallback while its audio file is loading.
   const REAL_TRACKS = [
     {
       id: 'secret-agent-rock', title: 'Secret Agent Rock', artist: 'John Bartmann',
@@ -310,14 +310,14 @@
     }
   ];
 
-  const SONGS = SONG_DEFS.map((def, index) => {
-    const song = Object.assign({}, def, REAL_TRACKS[index]);
+  function makeSong(def, realTrack) {
+    const song = Object.assign({}, def, realTrack || {});
     song.charts = {};
     song.noteCounts = {};
     song.eventCounts = {};
     DIFFICULTY_ORDER.forEach(d => {
-      // Fallback charts use the original procedural definition. Real audio
-      // preparation replaces all four charts with onset-based charts.
+      // Procedural songs keep their own charts. Real recordings start with a
+      // deterministic fallback, then replace it after audio analysis.
       song.charts[d] = buildChart(def, d);
       song.eventCounts[d] = song.charts[d].notes.length;
       song.noteCounts[d] = song.charts[d].notes.reduce((sum, n) => sum + n.lanes.length, 0);
@@ -326,7 +326,14 @@
     song.audioReady = false;
     song.audioPromise = null;
     return song;
-  });
+  }
+
+  // Keep the original six procedural sets and add the six licensed recordings
+  // as separate entries. Neither group replaces the other.
+  const SONGS = [
+    ...SONG_DEFS.map(def => makeSong(def)),
+    ...SONG_DEFS.map((def, index) => makeSong(def, REAL_TRACKS[index]))
+  ];
 
   function getSong(id) { return SONGS.find(s => s.id === id) || null; }
   function getChart(song, difficulty) {

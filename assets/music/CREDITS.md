@@ -1,6 +1,6 @@
 # Music credits
 
-The six built-in recordings are distributed with the **CC0 1.0 Universal (Public Domain Dedication)** license as listed on their source pages. CC0 license: https://creativecommons.org/publicdomain/zero/1.0/
+The six additional real recordings included alongside the original procedural sets are distributed with the **CC0 1.0 Universal (Public Domain Dedication)** license as listed on their source pages. CC0 license: https://creativecommons.org/publicdomain/zero/1.0/
 
 | Track | Artist | Source and license page | License |
 | --- | --- | --- | --- |
