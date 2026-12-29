@@ -16,7 +16,7 @@
 - если компонента WebView2 в системе нет, игра откроется в браузере, а окно подскажет, что доустановить;
 - при первом запуске Windows может показать «Windows protected your PC» — нажмите «Подробнее» → «Выполнить в любом случае»: файл не подписан сертификатом.
 
-Собрать `.exe` самому: `python3 tools/build-exe.py` — нужен Windows-компилятор (`pip install ziglang` или mingw-w64). Результат появится в `dist/BAND-HERO.exe`, в git он не попадает.
+Готовый файл лежит в репозитории: `dist/BAND-HERO.exe` (ветка `arena/ab9ed107-band-hero`) — откройте его на GitHub и нажмите **Download**. Собрать самому: `python3 tools/build-exe.py`, нужен Windows-компилятор (`pip install ziglang` или mingw-w64), результат снова появится в `dist/BAND-HERO.exe`.
 
 ### Лончер в один двойной клик
 
