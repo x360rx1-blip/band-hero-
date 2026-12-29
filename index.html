@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#08070d">
+  <meta name="description" content="BAND HERO — a procedural 3D All-Taps rock rhythm game. Six synth sets, five frets, one very loud crowd.">
+  <title>BAND HERO — All-Taps Rock</title>
+  <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body data-state="menu">
+  <canvas id="scene-canvas" aria-hidden="true"></canvas>
+  <div class="scene-shade" aria-hidden="true"></div>
+  <div class="noise" aria-hidden="true"></div>
+  <div id="vignette" aria-hidden="true"></div>
+  <div id="star-flash" aria-hidden="true"></div>
+  <div id="webgl-fallback" hidden>
+    <strong>3D ACCELERATION UNAVAILABLE</strong>
+    <span>The stage interface is still playable. Try a WebGL-enabled browser for the full concert.</span>
+  </div>
+
+  <header class="topbar">
+    <div class="brand" aria-label="Band Hero">BAND<span>//</span>HERO</div>
+    <div class="topbar-status"><i></i> LIVE WIRE <b>ALL-TAPS</b></div>
+    <button id="btn-settings" class="top-settings" type="button">SETTINGS <span>⚙</span></button>
+  </header>
+
+  <main id="app">
+    <!-- MAIN MENU --------------------------------------------------------- -->
+    <section id="screen-menu" class="screen menu-screen">
+      <div class="menu-hero">
+        <div class="eyebrow"><span class="live-dot"></span> THE STAGE IS YOURS</div>
+        <h1><span>BAND</span><span>HERO</span></h1>
+        <p class="hero-tag">Five frets. One crowd. <em>No strum bar.</em></p>
+        <p class="hero-copy">A procedural 3D rock ritual. Hit the colors, ride the sustain, and turn the stadium into your amplifier.</p>
+        <div class="hero-actions">
+          <button id="btn-start" class="button primary huge" type="button">START SHOW <span>→</span></button>
+          <button id="btn-menu-setlist" class="button secondary" type="button">VIEW SETLIST</button>
+        </div>
+        <div class="menu-features">
+          <span><b>06</b> SYNTH SETS</span><span><b>04</b> DIFFICULTIES</span><span><b>∞</b> LOCAL TRACKS</span>
+        </div>
+      </div>
+      <aside class="menu-side">
+        <div class="tour-stamp"><span>TONIGHT</span><strong>NO ENCORE<br>UNTIL YOU<br>NAIL IT</strong><small>ALL-TAPS EDITION · VOL. 01</small></div>
+        <button id="btn-howto" class="text-button" type="button">HOW TO PLAY <span>↗</span></button>
+        <p class="menu-footnote">Headphones recommended.<br>Original procedural audio. No pirated tracks.</p>
+      </aside>
+    </section>
+
+    <!-- SETLIST ----------------------------------------------------------- -->
+    <section id="screen-setlist" class="screen setlist-screen" hidden>
+      <div class="section-heading">
+        <button id="btn-setlist-back" class="text-button back-button" type="button">← MENU</button>
+        <div><span class="eyebrow">TONIGHT'S LINEUP</span><h2>SETLIST</h2></div>
+        <span class="setlist-count">06 TRACKS <i>+</i> YOURS</span>
+      </div>
+      <div class="setlist-layout">
+        <div class="setlist-main"><div id="song-list" class="song-list"></div></div>
+        <aside class="setlist-sidebar">
+          <div id="selected-song-info" class="selected-song-info"></div>
+          <div class="difficulty-panel">
+            <div class="panel-label">CHOOSE YOUR POISON</div>
+            <h3>DIFFICULTY</h3>
+            <div id="difficulty-list" class="difficulty-list"></div>
+          </div>
+          <button id="custom-start" class="button primary full-width" type="button">START SELECTED TRACK <span>→</span></button>
+          <div class="upload-panel">
+            <div class="panel-label">BRING YOUR OWN NOISE</div>
+            <h3>LOCAL TRACK ANALYZER</h3>
+            <p>Load an MP3, OGG or WAV from your computer. Beat + pitch analysis builds a chart locally. Your file never leaves this browser.</p>
+            <label class="file-button" for="custom-file">LOAD AUDIO FILE <span>＋</span>
+              <input id="custom-file" type="file" accept=".mp3,.ogg,.wav,.m4a,audio/*" hidden>
+            </label>
+            <div id="custom-status" class="custom-status">NO FILE LOADED</div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- COUNTDOWN --------------------------------------------------------- -->
+    <section id="screen-countdown" class="screen countdown-screen" hidden>
+      <div class="countdown-card">
+        <span class="eyebrow">FOUR STICKS. ONE CHANCE.</span>
+        <h2 id="countdown-song">SONG</h2>
+        <div id="countdown-number" class="countdown-number pulse">4</div>
+        <p id="countdown-subtitle">MEDIUM · ALL-TAPS</p>
+        <div class="count-in-dots"><i></i><i></i><i></i><i></i></div>
+      </div>
+    </section>
+
+    <!-- GAME / HUD -------------------------------------------------------- -->
+    <section id="screen-game" class="screen game-screen" hidden>
+      <div class="game-top">
+        <div class="game-song"><span id="hud-song-artist">ARTIST</span><h2 id="hud-song-title">TITLE</h2></div>
+        <span id="hud-difficulty" class="hud-difficulty">MEDIUM</span>
+        <div class="song-progress-track"><div id="song-progress"></div></div>
+      </div>
+
+      <div class="rock-panel hud-panel">
+        <div class="panel-label">CROWD REACTION</div>
+        <h3>ROCK METER</h3>
+        <div class="rock-meter">
+          <div class="rock-zones"><span class="bad">BAD</span><span class="okay">OKAY</span><span class="good">GOOD</span></div>
+          <div class="rock-track"><div class="rock-fill"></div><div id="rock-needle" class="rock-needle"></div></div>
+        </div>
+        <div class="rock-readout"><strong id="rock-zone-label">OKAY</strong><span id="rock-value">50%</span></div>
+        <p>KEEP THE CROWD WITH YOU</p>
+      </div>
+
+      <div class="score-panel hud-panel">
+        <div class="panel-label">LIVE SCORE</div>
+        <div id="score-value" class="score-value">0</div>
+        <div id="streak-value" class="streak-value">0 NOTE STREAK</div>
+        <div class="score-bottom">
+          <div id="multiplier-value" class="multiplier multiplier-1">1x</div>
+          <div class="star-power-panel">
+            <div class="star-power-heading"><span>★ STAR POWER</span><b id="star-value">0%</b></div>
+            <div class="star-track"><div id="star-fill"></div></div>
+            <small id="star-status">SPACE TO ACTIVATE</small>
+          </div>
+        </div>
+      </div>
+
+      <div id="judgment-popup" class="judgment-popup" aria-live="polite"></div>
+      <div id="combo-pop" class="combo-pop" hidden></div>
+
+      <div class="lane-controls" aria-label="Fret buttons">
+        <button type="button" class="lane-pad lane-0" data-lane="0"><span class="lane-key">1</span><span class="lane-name">GREEN</span></button>
+        <button type="button" class="lane-pad lane-1" data-lane="1"><span class="lane-key">2</span><span class="lane-name">RED</span></button>
+        <button type="button" class="lane-pad lane-2" data-lane="2"><span class="lane-key">3</span><span class="lane-name">YELLOW</span></button>
+        <button type="button" class="lane-pad lane-3" data-lane="3"><span class="lane-key">4</span><span class="lane-name">BLUE</span></button>
+        <button type="button" class="lane-pad lane-4" data-lane="4"><span class="lane-key">5</span><span class="lane-name">ORANGE</span></button>
+      </div>
+      <div class="game-help"><span>1–5 FRETS</span><span>SPACE STAR POWER</span><span>ESC PAUSE</span></div>
+      <button id="game-pause" class="pause-button" type="button" aria-label="Pause game">Ⅱ <span>PAUSE</span></button>
+    </section>
+
+    <!-- RESULTS ----------------------------------------------------------- -->
+    <section id="screen-results" class="screen results-screen" hidden>
+      <div class="results-card">
+        <span class="eyebrow">FINAL TRANSMISSION</span>
+        <h2 id="results-title">SHOW COMPLETE</h2>
+        <p id="results-subtitle" class="results-subtitle">ARTIST — TITLE</p>
+        <div id="result-stars" class="result-stars" aria-label="Performance rating"></div>
+        <div class="final-score"><span>FINAL SCORE</span><strong id="result-score">0</strong></div>
+        <div class="result-grid">
+          <div><span>ACCURACY</span><strong id="result-accuracy">0%</strong></div>
+          <div><span>MAX STREAK</span><strong id="result-max-streak">0</strong></div>
+        </div>
+        <div class="judgment-breakdown">
+          <div class="perfect"><span>PERFECT</span><strong id="result-perfect">0</strong></div>
+          <div class="great"><span>GREAT</span><strong id="result-great">0</strong></div>
+          <div class="okay"><span>OKAY</span><strong id="result-okay">0</strong></div>
+          <div class="miss"><span>MISS</span><strong id="result-miss">0</strong></div>
+        </div>
+        <div class="results-actions">
+          <button id="btn-retry" class="button primary" type="button">PLAY AGAIN <span>↻</span></button>
+          <button id="btn-results-setlist" class="button secondary" type="button">SETLIST</button>
+          <button id="btn-results-menu" class="text-button" type="button">MAIN MENU</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- PAUSE --------------------------------------------------------------- -->
+  <div id="pause-overlay" class="overlay" hidden>
+    <div class="modal pause-modal">
+      <span class="eyebrow">INTERMISSION</span><h2>PAUSED</h2><p id="pause-song" class="modal-song">SONG</p>
+      <div class="modal-actions">
+        <button id="btn-resume" class="button primary full-width" type="button">RESUME <span>→</span></button>
+        <button id="btn-restart" class="button secondary full-width" type="button">RESTART SONG</button>
+        <button id="btn-pause-settings" class="button ghost full-width" type="button">CALIBRATION & SETTINGS</button>
+        <button id="btn-pause-hyperspeed" class="button ghost full-width" type="button">HYPERSPEED 1x</button>
+        <button id="btn-pause-exit" class="text-button danger-text" type="button">EXIT TO SETLIST</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FAILURE ------------------------------------------------------------- -->
+  <div id="fail-overlay" class="overlay fail-overlay" hidden>
+    <div class="modal fail-modal">
+      <span class="eyebrow">CRASHED OUT</span>
+      <h2>YOU FAILED!</h2>
+      <p id="fail-message">THE CROWD BOOED YOU OFF STAGE</p>
+      <div class="fail-score">SCORE <strong id="fail-score">0</strong></div>
+      <div class="modal-actions horizontal-actions">
+        <button id="btn-fail-retry" class="button primary" type="button">TRY AGAIN</button>
+        <button id="btn-fail-results" class="button secondary" type="button">RESULTS</button>
+        <button id="btn-fail-setlist" class="text-button" type="button">SETLIST</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS ------------------------------------------------------------ -->
+  <div id="settings-overlay" class="overlay" hidden>
+    <div class="modal settings-modal">
+      <button id="btn-settings-close" class="modal-close" type="button" aria-label="Close settings">×</button>
+      <span class="eyebrow">TUNE YOUR RIG</span><h2>CALIBRATION & SETTINGS</h2>
+      <div class="setting-block">
+        <div class="setting-label"><label for="offset-range">AUDIO / VIDEO OFFSET</label><output id="offset-value" for="offset-range">0 ms</output></div>
+        <input id="offset-range" class="range" type="range" min="-200" max="200" step="5" value="0">
+        <div class="range-labels"><span>−200 ms</span><span>0</span><span>+200 ms</span></div>
+        <button id="btn-metronome" class="button ghost small-button" type="button">TEST METRONOME</button>
+        <p id="settings-status" class="setting-status">120 BPM · adjust offset until the click feels centered</p>
+      </div>
+      <div class="setting-block">
+        <div class="setting-label"><span>HYPERSPEED</span><small>HOW FAST NOTES TRAVEL</small></div>
+        <div class="speed-options">
+          <button type="button" data-speed="1" class="selected">1.0x</button>
+          <button type="button" data-speed="1.25">1.25x</button>
+          <button type="button" data-speed="1.5">1.5x</button>
+        </div>
+      </div>
+      <div class="setting-block">
+        <div class="setting-label"><label for="volume-range">MASTER VOLUME</label><output id="volume-value" for="volume-range">82%</output></div>
+        <div class="volume-row"><input id="volume-range" class="range" type="range" min="0" max="100" step="1" value="82"><button id="btn-mute" class="button ghost small-button" type="button">MUTE</button></div>
+      </div>
+      <p class="settings-note">Offset shifts note judgment against the audio clock. Use the metronome test, then save your preference automatically.</p>
+    </div>
+  </div>
+
+  <!-- HOW TO PLAY --------------------------------------------------------- -->
+  <div id="howto-overlay" class="overlay" hidden>
+    <div class="modal howto-modal">
+      <button id="btn-howto-close" class="modal-close" type="button" aria-label="Close instructions">×</button>
+      <span class="eyebrow">THE ALL-TAPS PROTOCOL</span><h2>HOW TO ROCK</h2>
+      <div class="howto-grid">
+        <div><span class="howto-number">01</span><h3>HIT THE COLORS</h3><p>Press <kbd>1</kbd>–<kbd>5</kbd> for green, red, yellow, blue and orange. No separate strum key.</p></div>
+        <div><span class="howto-number">02</span><h3>BUILD THE STREAK</h3><p>Clean hits raise your multiplier: 2x at 10, 3x at 20 and 4x at 30. Keep the Rock Meter out of BAD.</p></div>
+        <div><span class="howto-number">03</span><h3>HOLD THE LIGHT</h3><p>Hold a fret through a glowing sustain trail. Release too early and the string breaks.</p></div>
+        <div><span class="howto-number">04</span><h3>UNLEASH OVERDRIVE</h3><p>Collect glowing star notes. At 100%, press <kbd>Space</kbd> for 8 seconds of double score.</p></div>
+      </div>
+      <div class="howto-footer"><span><kbd>ESC</kbd> PAUSE</span><span>CHORDS: PRESS 2–3 FRETS TOGETHER</span><span>YOUR MP3 STAYS ON YOUR DEVICE</span></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <noscript><div class="noscript">BAND HERO needs JavaScript and Web Audio to start the show.</div></noscript>
+
+  <!-- Local, classic scripts: no CDN or ES-module loading can break the game. -->
+  <script src="./vendor/three/three.min.js"></script>
+  <script src="./vendor/three/shaders/CopyShader.js"></script>
+  <script src="./vendor/three/shaders/LuminosityHighPassShader.js"></script>
+  <script src="./vendor/three/postprocessing/Pass.js"></script>
+  <script src="./vendor/three/postprocessing/EffectComposer.js"></script>
+  <script src="./vendor/three/postprocessing/RenderPass.js"></script>
+  <script src="./vendor/three/postprocessing/ShaderPass.js"></script>
+  <script src="./vendor/three/postprocessing/MaskPass.js"></script>
+  <script src="./vendor/three/postprocessing/UnrealBloomPass.js"></script>
+  <script src="./js/songs.js"></script>
+  <script src="./js/audio.js"></script>
+  <script src="./js/engine3d.js"></script>
+  <script src="./js/main.js"></script>
+</body>
+</html>
