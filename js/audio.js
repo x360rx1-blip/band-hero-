@@ -598,6 +598,211 @@
 
     buildChartFromBuffer(buffer, difficulty) {
       if (!buffer || !buffer.length) throw new Error('The decoded audio buffer is empty.');
+      const analysis = this._analyzeBuffer(buffer);
+      const rate = analysis.rate;
+      const N = analysis.N;
+      const mono = analysis.mono;
+      const frame = analysis.frame;
+      const hop = analysis.hop;
+      const totalFrames = analysis.totalFrames;
+      const env = analysis.env;
+      const hf = analysis.hf;
+      const zcr = analysis.zcr;
+      const beatEnv = analysis.beatEnv;
+      const onset = analysis.onset;
+      const beat = analysis.beat;
+      const hopDur = analysis.hopDur;
+
+      // ---- beat grid -------------------------------------------------------
+      // Notes are placed on a tempo grid instead of on every energy spike.
+      // Detected attacks only decide which grid slots get a note, so the chart
+      // stays in time with the song even when the recording is dense.
+      const beatDur = clamp(beat.beatDur, 0.26, 1.15);
+      const stepBeats = difficulty === 'easy' ? 2 : difficulty === 'medium' ? 1 : difficulty === 'hard' ? 0.5 : 0.25;
+      const slotDur = beatDur * stepBeats;
+      const tolFrames = Math.max(1, Math.round(Math.min(0.05, slotDur * 0.35) / hopDur));
+      const frameTol = Math.min(totalFrames - 2, totalFrames - 1);
+
+      const buildSlots = gridOrigin => {
+        const list = [];
+        const count = Math.max(0, Math.ceil((buffer.duration - gridOrigin) / slotDur));
+        for (let k = 0; k <= count; k++) {
+          const time = gridOrigin + k * slotDur;
+          if (time < 0.05 || time > buffer.duration - 0.05) continue;
+          const frame = clamp(Math.round(time / hopDur), 1, frameTol);
+          let peak = 0;
+          let peakFrame = frame;
+          const from = Math.max(1, frame - tolFrames);
+          const to = Math.min(totalFrames - 2, frame + tolFrames);
+          for (let f = from; f <= to; f++) {
+            if (onset[f] > peak) { peak = onset[f]; peakFrame = f; }
+          }
+          if (beatEnv[frame] < 0.002 && beatEnv[peakFrame] < 0.002) peak = 0;
+          list.push({ time, frame, peak, peakFrame, attack: peakFrame * hopDur });
+        }
+        return list;
+      };
+
+      // Phase lock: the autocorrelation nails the period but only lands the
+      // phase within a few dozen milliseconds. Measure how far the strong
+      // attacks sit from their slots and shift the whole grid by that median.
+      let origin = beat.origin;
+      let slots = buildSlots(origin);
+      const shifts = slots.filter(slot => slot.peak > 0.004).map(slot => slot.attack - slot.time).sort((a, b) => a - b);
+      if (shifts.length >= 8) {
+        const medianShift = shifts[Math.floor(shifts.length / 2)];
+        if (Math.abs(medianShift) > 0.005) {
+          origin += medianShift;
+          slots = buildSlots(origin);
+        }
+      }
+
+      // Salience compares every slot with its own neighbourhood, so a quiet
+      // intro still gets notes and a loud chorus does not bury everything else.
+      const localWindow = 6;
+      const scored = slots.map((slot, index) => {
+        let sum = 0, count = 0;
+        for (let j = Math.max(0, index - localWindow); j <= Math.min(slots.length - 1, index + localWindow); j++) {
+          sum += slots[j].peak;
+          count++;
+        }
+        const localMean = sum / count;
+        return Object.assign({}, slot, { salience: slot.peak / (localMean + 0.0004) });
+      }).filter(slot => slot.peak > 0.0006 && slot.salience > 0.7);
+
+      // Difficulty also caps note density: the grid usually offers far more
+      // slots than a chart should use, so keep the most salient ones.
+      const densityTarget = { easy: 0.6, medium: 1.3, hard: 2.2, expert: 3.0 }[difficulty] || 1.5;
+      const maxNotes = Math.max(6, Math.floor(buffer.duration * densityTarget));
+      let picked = scored;
+      if (picked.length > maxNotes) {
+        picked = picked.slice()
+          .sort((a, b) => b.salience - a.salience || b.peak - a.peak)
+          .slice(0, maxNotes);
+      }
+      picked.sort((a, b) => a.time - b.time);
+
+      // The grid decides rhythm, the recording decides the exact moment: each
+      // kept slot moves onto the attack it was scored from. That absorbs a
+      // phase error of a few dozen milliseconds, which is the difference
+      // between "on the beat" and "somewhere near it".
+      const minGap = Math.max(0.06, slotDur * 0.45);
+      const placed = [];
+      picked.forEach(slot => {
+        const time = slot.attack;
+        if (time < 0.05 || time > buffer.duration - 0.05) return;
+        const previous = placed[placed.length - 1];
+        if (previous && time - previous.time < minGap) {
+          if (slot.salience > previous.salience) placed[placed.length - 1] = Object.assign({}, slot, { time });
+          return;
+        }
+        placed.push(Object.assign({}, slot, { time }));
+      });
+      picked = placed;
+
+      const cfg = global.DIFFICULTY ? global.DIFFICULTY[difficulty] : null;
+      const maxLane = cfg ? cfg.maxLane : 4;
+      const laneCount = maxLane + 1;
+      const notes = [];
+      let lastLane = -1;
+      let laneRun = 0;
+      let starCount = 0;
+
+      picked.forEach((slot, index) => {
+        let lane;
+        const pitch = this._estimatePitch(mono, Math.min(N - frame, slot.peakFrame * hop), frame, rate);
+        if (pitch > 0) {
+          const midi = Math.round(69 + 12 * Math.log2(pitch / 440));
+          lane = ((midi % 5) + 5) % 5;
+        } else {
+          lane = hf[slot.peakFrame] > zcr[slot.peakFrame] * 0.08 ? 3 : zcr[slot.peakFrame] > 0.12 ? 1 : 0;
+        }
+        if (difficulty === 'easy') {
+          // Spread the three Easy lanes with a repeating motif instead of
+          // clamping every high pitch onto the same lane.
+          lane = lane % laneCount;
+          const motif = EASY_LANE_MOTIFS[Math.floor(index / 4) % EASY_LANE_MOTIFS.length];
+          lane = (lane + motif[index % motif.length] + (Math.floor(index / 4) * 2) % laneCount) % laneCount;
+        } else {
+          lane = lane % laneCount;
+          // Nudge repetitions so a long chord section does not become the same
+          // lane over and over.
+          laneRun = lane === lastLane ? laneRun + 1 : 0;
+          if (laneRun >= 2) { lane = (lane + 1 + (index % 2)) % laneCount; laneRun = 0; }
+        }
+        lastLane = lane;
+
+        const lanes = [lane];
+        if ((difficulty === 'hard' || difficulty === 'expert') && index % 9 === 4) {
+          const other = (lane + 2) % laneCount;
+          if (other !== lane) lanes.push(other);
+        }
+
+        let sustain = 0;
+        if (difficulty === 'hard' || difficulty === 'expert') {
+          const ahead = Math.min(totalFrames - 2, slot.peakFrame + Math.max(1, Math.round(slotDur * 0.5 / hopDur)));
+          if (beatEnv[ahead] > beatEnv[slot.peakFrame] * 0.8) sustain = Math.min(0.35, slotDur * 0.45);
+        }
+
+        starCount++;
+        notes.push({
+          id: notes.length,
+          time: slot.time,
+          lanes,
+          sustain,
+          star: starCount % 16 === 0,
+          rootMidi: 45,
+          hit: false, missed: false, judged: false,
+          sustainActive: false, sustainEnd: slot.time + sustain,
+          group: notes.length
+        });
+      });
+
+      if (!notes.length) {
+        // A metronomic fallback still gives the user a playable chart for
+        // ambient, very short, or heavily compressed files.
+        const fallbackStep = buffer.duration < 4 ? Math.max(0.12, buffer.duration / 8) : Math.min(0.6, beatDur);
+        const first = Math.min(0.5, buffer.duration * 0.1);
+        for (let t = first, i = 0; t < buffer.duration && i < 512; t += fallbackStep, i++) {
+          notes.push({
+            id: notes.length, time: t, lanes: [i % (maxLane + 1)], sustain: 0,
+            star: i % 16 === 15, rootMidi: 45, hit: false, missed: false,
+            judged: false, sustainActive: false, sustainEnd: t, group: notes.length
+          });
+        }
+        if (!notes.length && buffer.duration > 0) {
+          const t = buffer.duration * 0.5;
+          notes.push({ id: 0, time: t, lanes: [0], sustain: 0, star: false, rootMidi: 45,
+            hit: false, missed: false, judged: false, sustainActive: false, sustainEnd: t, group: 0 });
+        }
+      }
+
+      const startOffset = 0.75;
+      notes.forEach(n => { n.time += startOffset; n.sustainEnd = n.time + n.sustain; });
+      const chart = {
+        notes,
+        beatDur,
+        stepDur: beatDur / 4,
+        barDur: beatDur * 4,
+        startOffset,
+        durationSec: buffer.duration + startOffset + 0.5,
+        isUser: true,
+        difficulty,
+        grid: { origin, slotDur, stepBeats },
+        rootTimeline: [{ time: startOffset, root: 45 }]
+      };
+      return chart;
+    }
+
+    // Envelope, onset and tempo analysis. It only depends on the recording, so
+    // it is cached per decoded buffer: the game builds four difficulty charts
+    // from the same audio and would otherwise repeat the whole analysis.
+    _analyzeBuffer(buffer) {
+      const cache = this._analysisCache || (this._analysisCache = new WeakMap());
+      const cached = cache.get(buffer);
+      if (cached) return cached;
+
+      if (!buffer || !buffer.length) throw new Error('The decoded audio buffer is empty.');
       const rate = buffer.sampleRate;
       const ch0 = buffer.getChannelData(0);
       const ch1 = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : ch0;
@@ -627,152 +832,117 @@
         zcr[f] = crossings / frame;
       }
 
+      // Onsets come from short, non-overlapping blocks. The 2048-sample windows
+      // above are good for timbre but "hear" a hit up to their own length early,
+      // which would place every note ahead of the beat.
+      const beatEnv = new Float32Array(totalFrames);
+      for (let f = 0; f < totalFrames; f++) {
+        const start = f * hop;
+        let energy = 0;
+        for (let i = 0; i < hop; i++) {
+          const s = mono[start + i];
+          energy += s * s;
+        }
+        beatEnv[f] = Math.sqrt(energy / hop);
+      }
       const onset = new Float32Array(totalFrames);
       for (let f = 1; f < totalFrames; f++) {
-        const d = env[f] - env[f - 1];
+        const d = beatEnv[f] - beatEnv[f - 1];
         onset[f] = d > 0 ? d : 0;
       }
 
-      // Adaptive onset threshold. The statistics are measured over a moving
-      // one-second window instead of the whole track, so a quiet intro or a
-      // loud chorus is judged against its own local level. A single global
-      // threshold leaves quiet passages (the clean intro of a slow song, for
-      // example) with almost no notes while dense sections stay busy.
-      const windowFrames = Math.max(4, Math.round(rate / hop));
-      const prefix = new Float64Array(totalFrames + 1);
-      const prefixSq = new Float64Array(totalFrames + 1);
-      for (let f = 1; f < totalFrames; f++) {
-        prefix[f + 1] = prefix[f] + onset[f];
-        prefixSq[f + 1] = prefixSq[f] + onset[f] * onset[f];
-      }
-      const threshold = new Float32Array(totalFrames);
-      for (let f = 0; f < totalFrames; f++) {
-        const lo = Math.max(1, f - windowFrames);
-        const hi = Math.min(totalFrames, f + windowFrames + 1);
-        const count = Math.max(1, hi - lo);
-        const localMean = (prefix[hi] - prefix[lo]) / count;
-        const localVariance = Math.max(0, (prefixSq[hi] - prefixSq[lo]) / count - localMean * localMean);
-        threshold[f] = localMean * 1.65 + Math.sqrt(localVariance) * 0.45 + 0.00001;
-      }
+      const hopDur = hop / rate;
+      const beat = this._estimateBeat(onset, hopDur);
+      const analysis = { rate, N, mono, frame, hop, totalFrames, env, hf, zcr, beatEnv, onset, hopDur, beat };
+      cache.set(buffer, analysis);
+      return analysis;
+    }
 
-      const minGap = Math.max(1, Math.floor(0.11 * rate / hop));
-      const candidates = [];
-      let last = -minGap;
-      for (let f = 1; f < totalFrames - 1; f++) {
-        if (env[f] < 0.002) continue;
-        if (onset[f] > threshold[f] && onset[f] >= onset[f - 1] && onset[f] >= onset[f + 1] && f - last >= minGap) {
-          candidates.push({ time: f * hop / rate, frame: f, strength: onset[f], hf: hf[f], zcr: zcr[f] });
-          last = f;
-        }
+    // Tempo and beat phase from the onset envelope. The autocorrelation finds
+    // a candidate beat period, the comb search then refines period and phase
+    // against the whole track, so long songs do not drift off the grid.
+    _estimateBeat(onset, hopDur) {
+      const n = onset.length;
+      const minLag = Math.max(2, Math.round(60 / 200 / hopDur));
+      const maxLag = Math.min(n - 3, Math.round(60 / 58 / hopDur));
+      if (!n || maxLag <= minLag) return { beatDur: 0.5, origin: 0 };
+
+      let mean = 0;
+      for (let i = 1; i < n; i++) mean += onset[i];
+      mean /= Math.max(1, n - 1);
+      const centered = new Float32Array(n);
+      for (let i = 1; i < n; i++) centered[i] = onset[i] - mean;
+
+      let bestLag = minLag;
+      let bestScore = -Infinity;
+      for (let lag = minLag; lag <= maxLag; lag++) {
+        let sum = 0;
+        for (let i = 1; i + lag < n; i++) sum += centered[i] * centered[i + lag];
+        const score = sum / Math.max(1, n - lag);
+        if (score > bestScore) { bestScore = score; bestLag = lag; }
       }
 
-      // If a very quiet track has no threshold crossings, use its strongest
-      // energy rises instead of returning an unplayable empty chart.
-      if (!candidates.length && totalFrames > 2) {
-        const ranked = Array.from({ length: totalFrames - 2 }, (_, i) => i + 1)
-          .sort((a, b) => onset[b] - onset[a]).slice(0, Math.min(80, totalFrames - 2));
-        ranked.sort((a, b) => a - b).forEach(f => {
-          if (f - last < minGap) return;
-          candidates.push({ time: f * hop / rate, frame: f, strength: onset[f], hf: hf[f], zcr: zcr[f] });
-          last = f;
-        });
-      }
-
-      const cfg = global.DIFFICULTY ? global.DIFFICULTY[difficulty] : null;
-      const maxLane = cfg ? cfg.maxLane : 4;
-      const laneCount = maxLane + 1;
-      const keep = difficulty === 'easy' ? 4 : difficulty === 'medium' ? 2 : 1;
-      const minInterval = difficulty === 'easy' ? 0.42 : difficulty === 'medium' ? 0.22 : difficulty === 'hard' ? 0.12 : 0.085;
-      const notes = [];
-      let previousTime = -1000;
-      let starCount = 0;
-      const intervals = [];
-
-      candidates.forEach((candidate, index) => {
-        if (index % keep !== 0) return;
-        if (candidate.time - previousTime < minInterval) return;
-        const pitch = this._estimatePitch(mono, candidate.frame * hop, frame, rate);
-        const noteIndex = notes.length;
-        let lane;
-        if (pitch > 0) {
-          const midi = Math.round(69 + 12 * Math.log2(pitch / 440));
-          lane = ((midi % 5) + 5) % 5;
-        } else {
-          lane = candidate.hf > candidate.zcr * 0.08 ? 3 : candidate.zcr > 0.12 ? 1 : 0;
+      // Phase-coherent refinement: try slightly different periods and phases
+      // and keep the one whose pulses carry the most onset energy.
+      const tol = Math.max(1, Math.round(0.04 / hopDur));
+      const combScore = (period, phase) => {
+        let sum = 0, count = 0;
+        for (let t = phase; t < n - 1; t += period) {
+          const center = Math.round(t);
+          let peak = 0;
+          const from = Math.max(1, center - tol);
+          const to = Math.min(n - 2, center + tol);
+          for (let f = from; f <= to; f++) if (onset[f] > peak) peak = onset[f];
+          sum += peak;
+          count++;
         }
-        if (difficulty === 'easy') {
-          // Use the available Easy lanes and vary the lane motif instead of
-          // clamping high pitches onto the same top lane.
-          lane = lane % laneCount;
-          const groupIndex = Math.floor(noteIndex / 4);
-          const motif = EASY_LANE_MOTIFS[groupIndex % EASY_LANE_MOTIFS.length];
-          const rotation = (groupIndex * 2) % laneCount;
-          lane = (lane + motif[noteIndex % motif.length] + rotation) % laneCount;
-        } else {
-          lane = Math.min(lane, maxLane);
-        }
-        const lanes = [lane];
-        if ((difficulty === 'hard' || difficulty === 'expert') && notes.length % 9 === 4) {
-          const other = (lane + 2) % (maxLane + 1);
-          if (other !== lane) lanes.push(other);
-        }
-        let sustain = 0;
-        if ((difficulty === 'hard' || difficulty === 'expert') && candidate.frame + 5 < totalFrames && env[candidate.frame + 5] > env[candidate.frame] * 0.62) {
-          sustain = Math.min(0.45, hop * 5 / rate);
-        }
-        starCount++;
-        const note = {
-          id: notes.length,
-          time: candidate.time,
-          lanes,
-          sustain,
-          star: starCount % 16 === 0,
-          rootMidi: 45,
-          hit: false, missed: false, judged: false,
-          sustainActive: false, sustainEnd: candidate.time + sustain,
-          group: notes.length
-        };
-        notes.push(note);
-        if (previousTime > -1000) intervals.push(candidate.time - previousTime);
-        previousTime = candidate.time;
-      });
-
-      if (!notes.length) {
-        // A metronomic fallback still gives the user a playable chart for
-        // ambient, very short, or heavily compressed files.
-        const fallbackStep = buffer.duration < 4 ? Math.max(0.12, buffer.duration / 8) : 0.5;
-        const first = Math.min(0.5, buffer.duration * 0.1);
-        for (let t = first, i = 0; t < buffer.duration && i < 512; t += fallbackStep, i++) {
-          notes.push({
-            id: notes.length, time: t, lanes: [i % (maxLane + 1)], sustain: 0,
-            star: i % 16 === 15, rootMidi: 45, hit: false, missed: false,
-            judged: false, sustainActive: false, sustainEnd: t, group: notes.length
-          });
-        }
-        if (!notes.length && buffer.duration > 0) {
-          const t = buffer.duration * 0.5;
-          notes.push({ id: 0, time: t, lanes: [0], sustain: 0, star: false, rootMidi: 45,
-            hit: false, missed: false, judged: false, sustainActive: false, sustainEnd: t, group: 0 });
-        }
-      }
-
-      intervals.sort((a, b) => a - b);
-      const median = intervals.length ? intervals[Math.floor(intervals.length / 2)] : 0.5;
-      const beatDur = clamp(median, 0.25, 1.2);
-      const startOffset = 0.75;
-      notes.forEach(n => { n.time += startOffset; n.sustainEnd = n.time + n.sustain; });
-      const chart = {
-        notes,
-        beatDur,
-        stepDur: beatDur / 4,
-        barDur: beatDur * 4,
-        startOffset,
-        durationSec: buffer.duration + startOffset + 0.5,
-        isUser: true,
-        difficulty,
-        rootTimeline: [{ time: startOffset, root: 45 }]
+        return count > 0 ? sum / count : 0;
       };
-      return chart;
+
+      let period = bestLag;
+      let phase = 0;
+      let bestComb = -1;
+      for (let p = bestLag * 0.98; p <= bestLag * 1.02; p += Math.max(0.01, bestLag * 0.002)) {
+        for (let o = 0; o < p; o += p / 16) {
+          const score = combScore(p, o);
+          if (score > bestComb) { bestComb = score; period = p; phase = o; }
+        }
+      }
+
+      // Second pass around the winner with a finer phase grid and a tighter
+      // tolerance, so the grid sits within a frame of the real attacks.
+      const tightTol = Math.max(0, Math.round(0.012 / hopDur));
+      const tightScore = (p, o) => {
+        let sum = 0, count = 0;
+        for (let t = o; t < n - 1; t += p) {
+          const center = Math.round(t);
+          let peak = 0;
+          for (let f = Math.max(1, center - tightTol); f <= Math.min(n - 2, center + tightTol); f++) {
+            if (onset[f] > peak) peak = onset[f];
+          }
+          sum += peak;
+          count++;
+        }
+        return count > 0 ? sum / count : 0;
+      };
+      const coarsePeriod = period;
+      const coarsePhase = phase;
+      bestComb = -1;
+      for (let p = coarsePeriod * 0.997; p <= coarsePeriod * 1.003; p += 0.02) {
+        for (let o = coarsePhase - coarsePeriod / 8; o <= coarsePhase + coarsePeriod / 8; o += 0.5) {
+          const score = tightScore(p, o);
+          if (score > bestComb) { bestComb = score; period = p; phase = ((o % p) + p) % p; }
+        }
+      }
+
+      let beatDur = period * hopDur;
+      let origin = phase * hopDur;
+      // Autocorrelation is happy with both a click and its half, so keep the
+      // pulse inside the range where a count-in and the HUD tempo read right.
+      while (beatDur > 0 && 60 / beatDur > 150) { beatDur *= 2; }
+      while (beatDur > 0 && 60 / beatDur < 60) { beatDur /= 2; }
+      origin = origin % Math.max(0.001, beatDur);
+      return { beatDur, origin };
     }
 
     startUserSong(chart) {
