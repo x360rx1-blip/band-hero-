@@ -17,6 +17,9 @@
   const SETTINGS_KEY = 'bandHero.settings.v1';
   const RECORDS_KEY = 'bandHero.records.v1';
   const DEFAULT_SETTINGS = { offset: 0, hyperspeed: 1, volume: 0.82, muted: false };
+  // Browsers block fetch() for file:// pages, so the built-in recordings in
+  // assets/music/ only load when the folder is served over http.
+  const IS_FILE_PROTOCOL = typeof global.location !== 'undefined' && global.location.protocol === 'file:';
 
   function escapeHtml(value) {
     return String(value).replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
@@ -59,6 +62,7 @@
       this.renderSetlist();
       this.initEngine();
       this.setState('menu');
+      this.bootHint();
       this.loop = this.loop.bind(this);
       global.requestAnimationFrame(this.loop);
     }
@@ -154,7 +158,7 @@
       }
     }
 
-    showToast(message) {
+    showToast(message, duration) {
       if (!this.el.toast) return;
       this.el.toast.textContent = message;
       this.el.toast.hidden = false;
@@ -163,7 +167,15 @@
       this.toastTimer = setTimeout(() => {
         this.el.toast.classList.remove('show');
         this.el.toast.hidden = true;
-      }, 2400);
+      }, duration || 2400);
+    }
+
+    bootHint() {
+      if (!IS_FILE_PROTOCOL) return;
+      // file:// pages cannot fetch the built-in recordings, so say it once on
+      // the menu instead of failing later with a generic loading error.
+      setTimeout(() => this.showToast(
+        'file:// MODE — IF THE BUILT-IN RECORDINGS DO NOT START, RUN start-windows.bat (OR start.sh) AND OPEN http://localhost:8080/', 11000), 700);
     }
 
     /* ---- setlist ---------------------------------------------------------- */
@@ -353,7 +365,11 @@
         await resume;
         this.startRun(song, chart);
       } catch (e) {
-        this.showToast(e.message || 'Could not load this track. Try again.');
+        if (IS_FILE_PROTOCOL && (song.audioFiles || song.audioFile)) {
+          this.showToast('THIS RECORDING NEEDS A LOCAL SERVER: RUN start-windows.bat OR start.sh, THEN OPEN http://localhost:8080/ — file:// BLOCKS AUDIO LOADING.', 9000);
+        } else {
+          this.showToast(e.message || 'Could not load this track. Try again.');
+        }
       } finally {
         this.starting = false;
         this.updateSetlistSelection();
