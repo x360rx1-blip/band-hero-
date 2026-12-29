@@ -9,6 +9,18 @@ cd "$(dirname "$0")" || exit 1
 PORT="${PORT:-8080}"
 URL="http://127.0.0.1:${PORT}/"
 
+# This script must stay in the folder that holds index.html.
+if [ ! -f index.html ] || [ ! -f js/songs.js ]; then
+  cat <<'EOF'
+Этот лончер лежит не в папке игры: рядом нет index.html.
+
+Что делать: скачайте ZIP всего репозитория, распакуйте ВСЕ файлы и запустите
+start.sh (или start-macos.command) уже внутри распакованной папки.
+Если запустить скрипт отдельно, сервер отдаст пустой каталог.
+EOF
+  exit 1
+fi
+
 echo "BAND HERO — local server"
 echo "Keep this window open while you play. Ctrl+C stops the game."
 echo

@@ -10,6 +10,10 @@ echo  BAND HERO - local server
 echo  Keep this window open while you play. Close it to stop the game.
 echo.
 
+rem This file must stay in the folder that holds index.html.
+if not exist "%~dp0index.html" goto wrong_folder
+if not exist "%~dp0js\songs.js" goto wrong_folder
+
 rem Pick whatever runtime this PC has: Python, then Node, then PowerShell.
 python --version >nul 2>nul
 if not errorlevel 1 goto use_python
@@ -46,6 +50,17 @@ goto done
 rem Give the server a moment, then open the game in the default browser.
 start "" /b powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Milliseconds 1200; Start-Process 'http://127.0.0.1:8080/'"
 exit /b 0
+
+:wrong_folder
+echo  This launcher is not inside the game folder.
+echo  It must sit next to index.html.
+echo.
+echo  What to do: download the whole repository ZIP, extract ALL files,
+echo  and only then double-click start-windows.bat in the extracted folder.
+echo  Opening only this .bat (for example from the Downloads folder, or in a
+echo  browser tab) serves an empty directory and the game will not start.
+echo.
+goto done
 
 :failed
 echo.

@@ -34,6 +34,14 @@ $types = @{
   '.md'   = 'text/plain; charset=utf-8'
 }
 
+if (-not (Test-Path -LiteralPath (Join-Path $root 'index.html') -PathType Leaf)) {
+  Write-Host ''
+  Write-Host 'index.html is not in this folder:' $root
+  Write-Host 'Extract the whole repository ZIP and start the server from the game folder.'
+  Write-Host ''
+  exit 1
+}
+
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add($url)
 $listener.Start()

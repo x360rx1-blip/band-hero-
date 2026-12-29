@@ -18,6 +18,15 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const HOST = '127.0.0.1';
 const PORT = Number(process.argv[2] || process.env.PORT || 8080);
+const HAS_GAME = fs.existsSync(path.join(ROOT, 'index.html')) && fs.existsSync(path.join(ROOT, 'js', 'songs.js'));
+
+const WRONG_FOLDER_PAGE = '<!doctype html><meta charset="utf-8"><title>BAND HERO — wrong folder</title>' +
+  '<body style="font:16px/1.5 system-ui,sans-serif;background:#0c0b11;color:#d9ff43;padding:40px;max-width:720px">' +
+  '<h1>index.html не найден</h1>' +
+  '<p>Сервер запущен из папки, где нет самой игры: <code>' + ROOT + '</code></p>' +
+  '<p>Скачайте ZIP всего репозитория, распакуйте <b>все</b> файлы и запустите сервер ' +
+  '(start-windows.bat, start.sh или <code>node tools/serve.js</code>) уже внутри распакованной папки.</p>' +
+  '</body>';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -57,6 +66,13 @@ function resolveFile(urlPath) {
 }
 
 const server = http.createServer((req, res) => {
+  if (!HAS_GAME) {
+    // The launcher was copied out of the game folder, so say that instead of
+    // showing an empty directory or a bare 404.
+    res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+    res.end(req.method === 'HEAD' ? undefined : WRONG_FOLDER_PAGE);
+    return;
+  }
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8', Allow: 'GET, HEAD' });
     res.end('Method not allowed');
@@ -100,6 +116,11 @@ server.on('error', error => {
 
 server.listen(PORT, HOST, () => {
   const url = 'http://' + HOST + ':' + PORT + '/';
+  if (!HAS_GAME) {
+    console.error('index.html is not next to the tools folder: ' + ROOT);
+    console.error('Extract the whole repository and start the server from the game folder.');
+    return;
+  }
   console.log('BAND HERO is running at ' + url);
   console.log('Keep this window open while you play. Press Ctrl+C to stop.');
 });
