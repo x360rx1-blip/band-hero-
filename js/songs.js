@@ -1,7 +1,8 @@
 /* ============================================================================
  * band hero — songs.js
  * Song metadata and deterministic, playable charts for all four difficulties.
- * The music is synthesized at runtime; no copyrighted audio files are bundled.
+ * The default setlist uses locally bundled CC0 recordings with source credits.
+ * Procedural charts remain as a fallback and for the custom-track analyzer.
  * ==========================================================================*/
 
 (function (global) {
@@ -49,15 +50,34 @@
     return { l: typeof lanes === 'number' ? [lanes] : lanes.slice(), s: steps };
   }
 
+  function easyPattern(steps, lanes) {
+    const pattern = Array(16).fill(null);
+    steps.forEach((step, index) => { pattern[step] = lanes[index]; });
+    return pattern;
+  }
+
+  // Easy has its own compact motifs instead of simply filtering the source
+  // patterns to quarter notes. Some motifs use a single offbeat pickup, but
+  // remain sparser than Medium and never introduce chords or sustains.
+  const EASY_PATTERNS = [
+    easyPattern([0, 4, 8, 12], [0, 1, 2, 1]),
+    easyPattern([0, 4, 8, 12], [0, 2, 1, 0]),
+    easyPattern([0, 8, 12], [2, 1, 0]),
+    easyPattern([0, 4, 10, 12], [0, 1, 2, 1]),
+    easyPattern([0, 4, 8, 14], [1, 2, 0, 1]),
+    easyPattern([0, 4, 8], [2, 0, 1]),
+    easyPattern([0, 4, 6, 8, 12], [0, 1, 2, 1, 0]),
+    easyPattern([0, 4, 8, 12, 14], [2, 1, 0, 1, 2])
+  ];
+
   /*
    * Each bar is a 16-step pattern. A number is one lane, an array is a chord,
    * and {l:[...],s:n} is a sustain lasting n sixteenth-note steps.
-   * These are original procedural arrangements inspired by the listed styles,
-   * not recordings of the original compositions.
+   * These are original procedural fallback patterns, not recordings.
    */
   const SONG_DEFS = [
     {
-      id: 'drainyou', title: 'Drain You', artist: 'Nirvana', bpm: 133,
+      id: 'fallback-1', title: 'Fallback One', artist: 'Procedural', bpm: 133,
       durationSec: 112, skulls: 2, drumStyle: 'rock', roots: [41, 41, 46, 48],
       accent: '#39ff14',
       bars: [
@@ -68,7 +88,7 @@
       arrangement: [0, 0, 1, 0, 1, 1, 0, 0, 2, 0, 1, 1, 0, 1, 0, 1, 0, 0, 1, 1]
     },
     {
-      id: 'whereismymind', title: 'Where Is My Mind?', artist: 'Pixies', bpm: 81,
+      id: 'fallback-2', title: 'Fallback Two', artist: 'Procedural', bpm: 81,
       durationSec: 108, skulls: 2, drumStyle: 'half', roots: [40, 43, 38, 45],
       accent: '#1e90ff',
       bars: [
@@ -79,7 +99,7 @@
       arrangement: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 1, 2, 0, 1, 1]
     },
     {
-      id: 'sayitaintso', title: "Say It Ain't So", artist: 'Weezer', bpm: 76,
+      id: 'fallback-3', title: 'Fallback Three', artist: 'Procedural', bpm: 76,
       durationSec: 116, skulls: 3, drumStyle: 'rock', roots: [45, 45, 43, 41],
       accent: '#ff2222',
       bars: [
@@ -90,7 +110,7 @@
       arrangement: [0, 0, 1, 0, 1, 1, 0, 0, 2, 0, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1]
     },
     {
-      id: 'everlong', title: 'Everlong', artist: 'Foo Fighters', bpm: 158,
+      id: 'fallback-4', title: 'Fallback Four', artist: 'Procedural', bpm: 158,
       durationSec: 120, skulls: 4, drumStyle: 'busy', roots: [40, 40, 45, 43],
       accent: '#ffe000',
       bars: [
@@ -101,7 +121,7 @@
       arrangement: [0, 0, 1, 0, 1, 1, 0, 0, 2, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1]
     },
     {
-      id: 'giveitaway', title: 'Give It Away', artist: 'Red Hot Chili Peppers', bpm: 92,
+      id: 'fallback-5', title: 'Fallback Five', artist: 'Procedural', bpm: 92,
       durationSec: 110, skulls: 3, drumStyle: 'funk', roots: [40, 40, 45, 43],
       accent: '#ff8a00',
       bars: [
@@ -112,7 +132,7 @@
       arrangement: [0, 0, 1, 0, 1, 1, 0, 0, 2, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1]
     },
     {
-      id: 'painkiller', title: 'Painkiller', artist: 'Judas Priest', bpm: 103,
+      id: 'fallback-6', title: 'Fallback Six', artist: 'Procedural', bpm: 103,
       durationSec: 132, skulls: 5, drumStyle: 'thrash', roots: [45, 45, 43, 40],
       accent: '#ff2222',
       bars: [
@@ -172,18 +192,31 @@
     const totalBars = Math.max(1, Math.floor((def.durationSec - startOffset - 0.25) / barDur));
     const notes = [];
     let starPool = 0;
+    const easySeed = hashString(def.id);
 
     for (let b = 0; b < totalBars; b++) {
       const patIdx = def.arrangement[b % def.arrangement.length];
-      const pattern = def.bars[patIdx];
+      const isEasy = diffKey === 'easy';
+      const easyBar = isEasy
+        ? EASY_PATTERNS[(easySeed + patIdx + Math.floor(b / 4)) % EASY_PATTERNS.length]
+        : null;
+      const pattern = easyBar || def.bars[patIdx];
+      const easyLaneOffset = isEasy
+        ? (easySeed + b + Math.floor(b / 4)) % (cfg.maxLane + 1)
+        : 0;
       const isStarSection = patIdx === 1 || patIdx === 2;
       const rootMidi = def.roots[b % def.roots.length];
       let sustainUntil = -1;
 
       for (let s = 0; s < 16; s++) {
         const inSustain = s < sustainUntil;
-        const allowedStep = cfg.steps.indexOf(s) !== -1;
         let ev = pattern[s];
+        if (isEasy && ev !== null && ev !== undefined) {
+          ev = (Number(ev) + easyLaneOffset) % (cfg.maxLane + 1);
+        }
+        const allowedStep = isEasy
+          ? ev !== null && ev !== undefined
+          : cfg.steps.indexOf(s) !== -1;
 
         // Hard keeps the full sixteenth-note grid but leaves a few ghost
         // positions empty. Expert plays the complete grid and adds fills in
@@ -229,16 +262,69 @@
     };
   }
 
-  const SONGS = SONG_DEFS.map(def => {
-    const song = Object.assign({}, def);
+  // Real recordings are CC0; the source page and license are kept with each
+  // track and in assets/music/CREDITS.md. The older procedural definitions are
+  // retained only as a deterministic fallback while an audio file is loading.
+  const REAL_TRACKS = [
+    {
+      id: 'secret-agent-rock', title: 'Secret Agent Rock', artist: 'John Bartmann',
+      audioFile: './assets/music/secret-agent-rock.mp3', bpm: 153, durationSec: 142.85,
+      skulls: 2, accent: '#39ff14', drumStyle: 'rock', roots: [45],
+      sourceUrl: 'https://www.chosic.com/download-audio/24982/',
+      license: 'CC0 1.0', licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/'
+    },
+    {
+      id: 'boss-4-cobblestone', title: 'Boss 4: Cobblestone in Their Face', artist: 'Komiku',
+      audioFile: './assets/music/boss-4-cobblestone.mp3', bpm: 172, durationSec: 161,
+      skulls: 3, accent: '#1e90ff', drumStyle: 'busy', roots: [43],
+      sourceUrl: 'https://www.chosic.com/download-audio/25453/',
+      license: 'CC0 1.0', licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/'
+    },
+    {
+      id: 'level-7', title: 'Level 7', artist: 'Monplaisir',
+      audioFile: './assets/music/level-7.mp3', bpm: 157, durationSec: 48,
+      skulls: 2, accent: '#ffe000', drumStyle: 'funk', roots: [45],
+      sourceUrl: 'https://www.chosic.com/download-audio/25185/',
+      license: 'CC0 1.0', licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/'
+    },
+    {
+      id: 'extra-metal', title: 'EXTRA METAL', artist: 'Loyalty Freak Music',
+      audioFile: './assets/music/extra-metal.mp3', bpm: 147, durationSec: 203.67,
+      skulls: 5, accent: '#ff2222', drumStyle: 'thrash', roots: [40],
+      sourceUrl: 'https://www.chosic.com/download-audio/25149/',
+      license: 'CC0 1.0', licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/'
+    },
+    {
+      id: 'cant-stop-my-feet', title: "Can't Stop My Feet!", artist: 'Loyalty Freak Music',
+      audioFile: './assets/music/cant-stop-my-feet.mp3', bpm: 125, durationSec: 185.61,
+      skulls: 3, accent: '#ff8a00', drumStyle: 'funk', roots: [45],
+      sourceUrl: 'https://www.chosic.com/download-audio/25495/',
+      license: 'CC0 1.0', licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/'
+    },
+    {
+      id: 'sound-like-old-guys', title: 'Sound Like Old Guys Playing the Sound of Youth',
+      artist: 'Dancefloor is Lava', audioFile: './assets/music/sound-like-old-guys.mp3',
+      bpm: 138, durationSec: 173.43, skulls: 4, accent: '#39ff14', drumStyle: 'rock', roots: [40],
+      sourceUrl: 'https://www.chosic.com/download-audio/24261/',
+      license: 'CC0 1.0', licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/'
+    }
+  ];
+
+  const SONGS = SONG_DEFS.map((def, index) => {
+    const song = Object.assign({}, def, REAL_TRACKS[index]);
     song.charts = {};
     song.noteCounts = {};
     song.eventCounts = {};
     DIFFICULTY_ORDER.forEach(d => {
+      // Fallback charts use the original procedural definition. Real audio
+      // preparation replaces all four charts with onset-based charts.
       song.charts[d] = buildChart(def, d);
       song.eventCounts[d] = song.charts[d].notes.length;
       song.noteCounts[d] = song.charts[d].notes.reduce((sum, n) => sum + n.lanes.length, 0);
     });
+    song.audioCharts = {};
+    song.audioReady = false;
+    song.audioPromise = null;
     return song;
   });
 

@@ -46,6 +46,7 @@
       this.customChart = null;
       this.customCharts = {};
       this.run = null;
+      this.starting = false;
       this.held = [false, false, false, false, false];
       this.lastFrame = 0;
       this.popupTimer = null;
@@ -215,13 +216,16 @@
       Array.from(this.el.songList.querySelectorAll('.song-card')).forEach(card => card.classList.toggle('selected', card.dataset.song === this.selectedSongId));
       Array.from(this.el.difficultyList.querySelectorAll('.difficulty-button')).forEach(button => button.classList.toggle('selected', button.dataset.difficulty === this.selectedDifficulty));
       const song = this.getSelectedSong();
+      const credit = song && song.sourceUrl
+        ? ' · <a href="' + escapeHtml(song.sourceUrl) + '" target="_blank" rel="noopener noreferrer">SOURCE · ' + escapeHtml(song.license || 'LICENSE') + '</a>'
+        : '';
       if (this.el.selectedInfo) {
         this.el.selectedInfo.innerHTML = song
-          ? '<span class="eyebrow">NOW LOADED</span><strong>' + escapeHtml(song.artist) + ' — ' + escapeHtml(song.title) + '</strong><span>' + DIFFICULTY[this.selectedDifficulty].label + ' · ' + song.bpm + ' BPM · ' + this.skullString(song.skulls || 3) + '</span>'
+          ? '<span class="eyebrow">NOW LOADED</span><strong>' + escapeHtml(song.artist) + ' — ' + escapeHtml(song.title) + '</strong><span>' + DIFFICULTY[this.selectedDifficulty].label + ' · ' + song.bpm + ' BPM · ' + this.skullString(song.skulls || 3) + credit + '</span>'
           : '<span class="eyebrow">CUSTOM TRACK</span><strong>Load your own MP3, OGG or WAV</strong><span>Analysis happens locally in your browser.</span>';
       }
       if (this.el.customStart) {
-        this.el.customStart.disabled = !song || (song.custom && !this.customChart);
+        this.el.customStart.disabled = this.starting || !song || (song.custom && !this.customChart);
       }
     }
 
@@ -271,19 +275,86 @@
       this.renderSetlist();
     }
 
-    startSelected() {
+    applyRealCharts(song) {
+      // Use one tempo estimate for every difficulty so count-in, metronome and
+      // note timing do not change when the player switches difficulty.
+      const medium = this.audio.buildChartFromBuffer(song.audioBuffer, 'medium');
+      const beatDur = medium.beatDur || 60 / (song.bpm || 120);
+      song.audioCharts = {};
+      DIFFICULTY_ORDER.forEach(diff => {
+        const chart = diff === 'medium'
+          ? medium
+          : this.audio.buildChartFromBuffer(song.audioBuffer, diff);
+        chart.beatDur = beatDur;
+        chart.stepDur = beatDur / 4;
+        chart.barDur = beatDur * 4;
+        chart.song = song;
+        chart.isUser = false;
+        chart.isBuiltIn = true;
+        song.audioCharts[diff] = chart;
+        song.charts[diff] = chart;
+        song.eventCounts[diff] = chart.notes.length;
+        song.noteCounts[diff] = chart.notes.reduce((sum, note) => sum + note.lanes.length, 0);
+      });
+      song.bpm = Math.round(60 / beatDur);
+      song.audioReady = true;
+    }
+
+    async prepareSong(song) {
+      if (!song.audioFile) return;
+      this.audio.init();
+      await this.audio.resume();
+      if (!song.audioBuffer) {
+        if (!song.audioPromise) {
+          song.audioPromise = this.audio.loadAudioFile(song.audioFile)
+            .then(buffer => {
+              song.audioBuffer = buffer;
+              song.durationSec = buffer.duration;
+              this.applyRealCharts(song);
+              return buffer;
+            })
+            .catch(error => { song.audioPromise = null; throw error; });
+        }
+        await song.audioPromise;
+      } else if (!song.audioReady) {
+        this.applyRealCharts(song);
+      }
+      this.renderSetlist();
+    }
+
+    async startSelected() {
+      if (this.starting) return;
       const song = this.getSelectedSong();
       if (!song) { this.showToast('Choose a song first.'); return; }
-      let chart = song.custom ? this.customChart : getChart(song, this.selectedDifficulty);
-      if (song.custom && (!chart || chart.difficulty !== this.selectedDifficulty) && this.audio.userBuffer) {
-        try { chart = this.ensureCustomChart(this.selectedDifficulty); }
-        catch (e) { chart = null; }
+      this.starting = true;
+      if (this.el.customStart) this.el.customStart.disabled = true;
+      try {
+        this.audio.init();
+        const resume = this.audio.resume();
+        let chart;
+        if (song.audioFile) {
+          this.showToast('LOADING REAL TRACK AND BUILDING CHARTS…');
+          await this.prepareSong(song);
+          chart = getChart(song, this.selectedDifficulty);
+        } else {
+          chart = song.custom ? this.customChart : getChart(song, this.selectedDifficulty);
+          if (song.custom && (!chart || chart.difficulty !== this.selectedDifficulty) && this.audio.userBuffer) {
+            try { chart = this.ensureCustomChart(this.selectedDifficulty); }
+            catch (e) { chart = null; }
+          }
+        }
+        if (!chart || (song.custom && chart.difficulty !== this.selectedDifficulty)) {
+          this.showToast('This track is not analyzed yet for the selected difficulty.');
+          return;
+        }
+        await resume;
+        this.startRun(song, chart);
+      } catch (e) {
+        this.showToast(e.message || 'Could not load this track. Try again.');
+      } finally {
+        this.starting = false;
+        this.updateSetlistSelection();
       }
-      if (!chart || (song.custom && chart.difficulty !== this.selectedDifficulty)) {
-        this.showToast('This track is not analyzed yet for the selected difficulty.');
-        return;
-      }
-      this.startRun(song, chart);
     }
 
     /* ---- run setup and chart grouping ------------------------------------ */
